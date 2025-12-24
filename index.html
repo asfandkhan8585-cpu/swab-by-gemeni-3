@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced POS System</title>
+    <style>
+        /* --- CSS STYLES --- */
+        :root {
+            --bg-color: #f4f4f9;
+            --text-color: #333;
+            --card-bg: #fff;
+            --primary: #4a90e2;
+            --danger: #e74c3c;
+            --success: #2ecc71;
+            --border: #ddd;
+        }
+
+        body.dark-mode {
+            --bg-color: #1e1e1e;
+            --text-color: #ddd;
+            --card-bg: #2d2d2d;
+            --border: #444;
+        }
+
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 0; background-color: var(--bg-color); color: var(--text-color); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        /* HEADER */
+        header { background-color: #2c3e50; color: white; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; }
+        .nav-btn { background: none; border: none; color: white; cursor: pointer; font-size: 16px; margin-left: 15px; padding: 5px 10px; }
+        .nav-btn:hover { background-color: rgba(255,255,255,0.1); border-radius: 4px; }
+        .nav-btn.active { border-bottom: 2px solid var(--primary); }
+
+        /* MAIN LAYOUT */
+        #main-container { display: flex; flex: 1; height: calc(100vh - 50px); }
+
+        /* SECTIONS (Tabs) */
+        .section { display: none; width: 100%; height: 100%; }
+        .section.active { display: flex; }
+
+        /* --- POS TAB LAYOUT --- */
+        .pos-layout { width: 100%; display: flex; }
+        
+        /* Left: Items (Grid) */
+        .items-panel { flex: 2; padding: 15px; overflow-y: auto; border-right: 1px solid var(--border); }
+        .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+        .item-card { background: var(--card-bg); border: 1px solid var(--border); padding: 15px; border-radius: 8px; cursor: pointer; transition: transform 0.1s; text-align: center; }
+        .item-card:hover { transform: scale(1.02); border-color: var(--primary); }
+        .item-price { font-weight: bold; color: var(--primary); margin-top: 5px; }
+
+        /* Right: Cart (Fixed Layout to prevent disappear glitch) */
+        .cart-panel { flex: 1; display: flex; flex-direction: column; background: var(--card-bg); min-width: 350px; }
+        .cart-header { padding: 15px; background: #34495e; color: white; display: flex; justify-content: space-between; align-items: center; }
+        
+        /* SCROLLABLE CART AREA */
+        .cart-items-container { flex: 1; overflow-y: auto; padding: 0; }
+        table.cart-table { width: 100%; border-collapse: collapse; }
+        table.cart-table th, table.cart-table td { padding: 10px; text-align: left; border-bottom: 1px solid var(--border); }
+        table.cart-table th { background: #f0f0f0; position: sticky; top: 0; }
+        body.dark-mode table.cart-table th { background: #444; }
+        
+        /* BOTTOM FIXED AREA */
+        .cart-footer { padding: 15px; border-top: 2px solid var(--border); background: var(--card-bg); }
+        .total-display { font-size: 24px; font-weight: bold; text-align: right; margin-bottom: 15px; }
+        .action-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .btn { padding: 12px; border: none; border-radius: 5px; font-weight: bold; cursor: pointer; color: white; }
+        .btn-hold { background: #f39c12; }
+        .btn-pay { background: var(--success); grid-column: span 2; font-size: 18px; }
+        .btn-void { background: var(--danger); }
+        .btn-nav { background: #7f8c8d; }
+
+        /* --- REPORTS & FINANCE LAYOUT --- */
+        .report-container { padding: 20px; width: 100%; overflow-y: auto; }
+        .finance-cards { display: flex; gap: 20px; margin-bottom: 20px; }
+        .stat-card { background: var(--card-bg); padding: 20px; border-radius: 8px; flex: 1; box-shadow: 0 2px 5px rgba(0,0,0,0.05); text-align: center; border: 1px solid var(--border); }
+        .stat-value { font-size: 24px; font-weight: bold; margin-top: 10px; }
+        .stat-card.net { border-left: 5px solid var(--success); }
+        .stat-card.gross { border-left: 5px solid var(--primary); }
+
+        /* MISC FORM */
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; }
+        .form-group input, .form-group select { width: 100%; padding: 8px; box-sizing: border-box; }
+
+        /* PRINT STYLES */
+        @media print {
+            body * { visibility: hidden; }
+            #receipt-area, #receipt-area * { visibility: visible; }
+            #receipt-area { position: absolute; left: 0; top: 0; width: 300px; font-family: 'Courier New', Courier, monospace; }
+        }
+
+        #receipt-area { display: none; } /* Hidden normally */
+    </style>
+</head>
+<body>
+
+    <header>
+        <div style="font-weight: bold; font-size: 20px;">⚡ QuickPOS v2.0</div>
+        <nav>
+            <button class="nav-btn active" onclick="showTab('pos')">POS Terminal</button>
+            <button class="nav-btn" onclick="showTab('reports')">Sales Reports</button>
+            <button class="nav-btn" onclick="showTab('finance')">Financials</button>
+            <button class="nav-btn" onclick="showTab('misc')">Misc Income</button>
+            <button class="nav-btn" onclick="toggleTheme()">🌗 Theme</button>
+        </nav>
+    </header>
+
+    <div id="main-container">
+        
+        <div id="pos" class="section active pos-layout">
+            <div class="items-panel">
+                <input type="text" placeholder="Search Items..." onkeyup="renderItems(this.value)" style="width: 100%; padding: 10px; margin-bottom: 15px; box-sizing: border-box;">
+                <div id="item-grid" class="item-grid"></div>
+            </div>
+
+            <div class="cart-panel">
+                <div class="cart-header">
+                    <span>Current Bill</span>
+                    <span id="held-indicator" style="font-size: 12px; background: #e67e22; padding: 2px 6px; border-radius: 4px; display: none;">VIEWING HELD BILL</span>
+                </div>
+                
+                <div class="cart-items-container">
+                    <table class="cart-table">
+                        <thead>
+                            <tr>
+                                <th>Item</th>
+                                <th width="30">Qty</th>
+                                <th width="60" style="text-align:right">Total</th>
+                                <th width="20"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="cart-body">
+                            </tbody>
+                    </table>
+                </div>
+
+                <div class="cart-footer">
+                    <div class="total-display" id="total-display">$0.00</div>
+                    <div class="action-buttons">
+                        <button class="btn btn-nav" onclick="prevHeldBill()">&lt; Prev</button>
+                        <button class="btn btn-nav" onclick="nextHeldBill()">Next &gt;</button>
+                        <button class="btn btn-hold" onclick="holdBill()">Hold Bill ✋</button>
+                        <button class="btn btn-void" onclick="clearCart()">Clear 🗑️</button>
+                        <button class="btn btn-pay" onclick="checkout()">CHECKOUT & PRINT 🖨️</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="reports" class="section report-container">
+            <h2>Sales History</h2>
+            <table class="cart-table" style="background: var(--card-bg); border: 1px solid var(--border);">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Sale ID</th>
+                        <th>Items</th>
+                        <th>Total</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="report-body"></tbody>
+            </table>
+        </div>
+
+        <div id="finance" class="section report-container">
+            <h2>Profit & Loss Analysis</h2>
+            <div class="finance-cards">
+                <div class="stat-card">
+                    <div>Total Sales Revenue</div>
+                    <div class="stat-value" id="fin-sales">$0.00</div>
+                </div>
+                <div class="stat-card">
+                    <div>Cost of Goods (COGS)</div>
+                    <div class="stat-value" id="fin-cogs">$0.00</div>
+                </div>
+                <div class="stat-card gross">
+                    <div>Gross Profit</div>
+                    <div class="stat-value" id="fin-gross">$0.00</div>
+                    <small>(Sales - Cost)</small>
+                </div>
+            </div>
+            <div class="finance-cards">
+                <div class="stat-card">
+                    <div>Misc. Income</div>
+                    <div class="stat-value" id="fin-misc" style="color: green;">+$0.00</div>
+                </div>
+                <div class="stat-card">
+                    <div>Returns / Loss</div>
+                    <div class="stat-value" id="fin-returns" style="color: red;">-$0.00</div>
+                </div>
+                <div class="stat-card net">
+                    <div>NET PROFIT</div>
+                    <div class="stat-value" id="fin-net">$0.00</div>
+                    <small>(Gross + Misc - Returns)</small>
+                </div>
+            </div>
+        </div>
+
+        <div id="misc" class="section report-container">
+            <div style="max-width: 500px; background: var(--card-bg); padding: 20px; border-radius: 8px; border: 1px solid var(--border);">
+                <h2>Add Misc Income / Return</h2>
+                <div class="form-group">
+                    <label>Type</label>
+                    <select id="misc-type">
+                        <option value="income">Misc Income (e.g. Scrap, Oil Cans)</option>
+                        <option value="return">Customer Return (Refund)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Description</label>
+                    <input type="text" id="misc-desc" placeholder="Details...">
+                </div>
+                <div class="form-group">
+                    <label>Amount ($)</label>
+                    <input type="number" id="misc-amt" placeholder="0.00">
+                </div>
+                <button class="btn btn-pay" style="width: 100%" onclick="addMiscEntry()">Save Entry</button>
+            </div>
+            
+            <h3>Recent Entries</h3>
+            <ul id="misc-list" style="list-style: none; padding: 0;"></ul>
+        </div>
+
+    </div>
+
+    <div id="receipt-area">
+        <h3 style="text-align: center; margin: 0;">AUTO SHOP POS</h3>
+        <p style="text-align: center; font-size: 12px;">123 Mechanic St.<br>Tel: 555-0199</p>
+        <hr style="border-top: 1px dashed black;">
+        <div id="receipt-date"></div>
+        <hr style="border-top: 1px dashed black;">
+        <table style="width: 100%; font-size: 12px;">
+            <tbody id="receipt-items"></tbody>
+        </table>
+        <hr style="border-top: 1px dashed black;">
+        <div style="text-align: right; font-weight: bold;" id="receipt-total"></div>
+        <br>
+        <div style="text-align: center; font-size: 12px;">Thank you for your business!</div>
+    </div>
+
+    <script>
+        // --- DATA ---
+        const inventory = [
+            { id: 1, name: "Engine Oil 4L", price: 45.00, cost: 30.00 },
+            { id: 2, name: "Brake Pads", price: 25.50, cost: 15.00 },
+            { id: 3, name: "Air Filter", price: 12.00, cost: 5.00 },
+            { id: 4, name: "Spark Plug", price: 8.00, cost: 3.00 },
+            { id: 5, name: "Trans. Fluid", price: 18.00, cost: 10.00 },
+            { id: 6, name: "Wiper Blades", price: 15.00, cost: 8.00 },
+            { id: 7, name: "Coolant 1L", price: 10.00, cost: 6.00 },
+            { id: 8, name: "Battery 12V", price: 120.00, cost: 90.00 },
+        ];
+
+        let cart = [];
+        let heldBills = JSON.parse(localStorage.getItem('heldBills')) || [];
+        let sales = JSON.parse(localStorage.getItem('sales')) || [];
+        let miscEntries = JSON.parse(localStorage.getItem('miscEntries')) || [];
+        let viewingHeldIndex = -1;
+
+        // --- INIT ---
+        window.onload = function() {
+            renderItems('');
+            updateFinancials();
+            renderMiscList();
+            renderReport();
+        }
+
+        // --- TABS ---
+        function showTab(id) {
+            document.querySelectorAll('.section').forEach(el => el.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            
+            document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
+            event.target.classList.add('active');
+
+            if(id === 'reports') renderReport();
+            if(id === 'finance') updateFinancials();
+        }
+
+        function toggleTheme() {
+            document.body.classList.toggle('dark-mode');
+        }
+
+        // --- POS FUNCTIONS ---
+        function renderItems(query) {
+            const grid = document.getElementById('item-grid');
+            grid.innerHTML = '';
+            const filtered = inventory.filter(i => i.name.toLowerCase().includes(query.toLowerCase()));
+            
+            filtered.forEach(item => {
+                const card = document.createElement('div');
+                card.className = 'item-card';
+                card.innerHTML = `<div>${item.name}</div><div class="item-price">$${item.price.toFixed(2)}</div>`;
+                card.onclick = () => addToCart(item);
+                grid.appendChild(card);
+            });
+        }
+
+        function addToCart(item) {
+            const existing = cart.find(c => c.id === item.id);
+            if (existing) {
+                existing.qty++;
+            } else {
+                cart.push({ ...item, qty: 1 });
+            }
+            renderCart();
+        }
+
+        function renderCart() {
+            const tbody = document.getElementById('cart-body');
+            tbody.innerHTML = '';
+            let total = 0;
+
+            cart.forEach((item, index) => {
+                const lineTotal = item.price * item.qty;
+                total += lineTotal;
+                
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${item.name}</td>
+                    <td><input type="number" value="${item.qty}" style="width:40px" onchange="updateQty(${index}, this.value)"></td>
+                    <td style="text-align:right">$${lineTotal.toFixed(2)}</td>
+                    <td><span style="cursor:pointer; color:red" onclick="removeItem(${index})">×</span></td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            document.getElementById('total-display').innerText = '$' + total.toFixed(2);
+            
+            // UI Update for Held Status
+            const heldInd = document.getElementById('held-indicator');
+            if(viewingHeldIndex > -1) {
+                heldInd.style.display = 'inline';
+                heldInd.innerText = `VIEWING HELD BILL #${viewingHeldIndex + 1}`;
+            } else {
+                heldInd.style.display = 'none';
+            }
+        }
+
+        function updateQty(index, val) {
+            if (val < 1) return removeItem(index);
+            cart[index].qty = parseInt(val);
+            renderCart();
+        }
+
+        function removeItem(index) {
+            cart.splice(index, 1);
+            renderCart();
+        }
+
+        function clearCart() {
+            cart = [];
+            viewingHeldIndex = -1;
+            renderCart();
+        }
+
+        // --- HOLD BILL LOGIC ---
+        function holdBill() {
+            if (cart.length === 0) return alert("Cart is empty!");
+            
+            if (viewingHeldIndex > -1) {
+                // Update existing held bill
+                heldBills[viewingHeldIndex] = [...cart];
+            } else {
+                // Create new
+                heldBills.push([...cart]);
+            }
+            
+            localStorage.setItem('heldBills', JSON.stringify(heldBills));
+            clearCart();
+            alert("Bill Held Successfully!");
+        }
+
+        function nextHeldBill() {
+            if (heldBills.length === 0) return alert("No held bills.");
+            viewingHeldIndex++;
+            if (viewingHeldIndex >= heldBills.length) viewingHeldIndex = 0;
+            loadHeldBill(viewingHeldIndex);
+        }
+
+        function prevHeldBill() {
+            if (heldBills.length === 0) return alert("No held bills.");
+            viewingHeldIndex--;
+            if (viewingHeldIndex < 0) viewingHeldIndex = heldBills.length - 1;
+            loadHeldBill(viewingHeldIndex);
+        }
+
+        function loadHeldBill(index) {
+            cart = [...heldBills[index]];
+            renderCart();
+        }
+
+        // --- CHECKOUT & PRINT ---
+        function checkout() {
+            if (cart.length === 0) return alert("Cart is empty!");
+
+            const total = cart.reduce((sum, i) => sum + (i.price * i.qty), 0);
+            const cost = cart.reduce((sum, i) => sum + (i.cost * i.qty), 0);
+
+            // Save Sale
+            const sale = {
+                id: Date.now(),
+                date: new Date().toLocaleString(),
+                items: [...cart],
+                total: total,
+                cost: cost
+            };
+            sales.push(sale);
+            localStorage.setItem('sales', JSON.stringify(sales));
+
+            // If this was a held bill, remove it
+            if (viewingHeldIndex > -1) {
+                heldBills.splice(viewingHeldIndex, 1);
+                localStorage.setItem('heldBills', JSON.stringify(heldBills));
+            }
+
+            // Print
+            printReceipt(sale);
+
+            // Cleanup
+            clearCart();
+        }
+
+        function printReceipt(sale) {
+            const rDate = document.getElementById('receipt-date');
+            const rItems = document.getElementById('receipt-items');
+            const rTotal = document.getElementById('receipt-total');
+
+            rDate.innerText = sale.date;
+            rItems.innerHTML = '';
+            
+            sale.items.forEach(i => {
+                rItems.innerHTML += `
+                    <tr>
+                        <td colspan="3">${i.name}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding-bottom:5px;">${i.qty} x ${i.price.toFixed(2)}</td>
+                        <td style="text-align:right; padding-bottom:5px;">${(i.qty * i.price).toFixed(2)}</td>
+                    </tr>
+                `;
+            });
+            rTotal.innerText = "TOTAL: $" + sale.total.toFixed(2);
+
+            window.print();
+        }
+
+        // --- MISC & FINANCIALS ---
+        function addMiscEntry() {
+            const type = document.getElementById('misc-type').value;
+            const desc = document.getElementById('misc-desc').value;
+            const amt = parseFloat(document.getElementById('misc-amt').value);
+
+            if (!desc || isNaN(amt)) return alert("Invalid Entry");
+
+            miscEntries.push({ type, desc, amt, date: new Date().toLocaleDateString() });
+            localStorage.setItem('miscEntries', JSON.stringify(miscEntries));
+            
+            document.getElementById('misc-desc').value = '';
+            document.getElementById('misc-amt').value = '';
+            renderMiscList();
+            alert("Saved!");
+        }
+
+        function renderMiscList() {
+            const list = document.getElementById('misc-list');
+            list.innerHTML = '';
+            miscEntries.slice().reverse().forEach(e => {
+                const color = e.type === 'income' ? 'green' : 'red';
+                const sign = e.type === 'income' ? '+' : '-';
+                list.innerHTML += `<li style="padding:10px; border-bottom:1px solid #ddd;">
+                    <b>${e.date}</b>: ${e.desc} <span style="float:right; color:${color}; font-weight:bold">${sign}$${e.amt.toFixed(2)}</span>
+                </li>`;
+            });
+        }
+
+        function updateFinancials() {
+            let totalSales = 0;
+            let totalCost = 0;
+            let totalMisc = 0;
+            let totalReturns = 0;
+
+            sales.forEach(s => {
+                totalSales += s.total;
+                totalCost += s.cost;
+            });
+
+            miscEntries.forEach(m => {
+                if (m.type === 'income') totalMisc += m.amt;
+                if (m.type === 'return') totalReturns += m.amt;
+            });
+
+            const gross = totalSales - totalCost;
+            const net = gross + totalMisc - totalReturns;
+
+            document.getElementById('fin-sales').innerText = '$' + totalSales.toFixed(2);
+            document.getElementById('fin-cogs').innerText = '$' + totalCost.toFixed(2);
+            document.getElementById('fin-gross').innerText = '$' + gross.toFixed(2);
+            document.getElementById('fin-misc').innerText = '+$' + totalMisc.toFixed(2);
+            document.getElementById('fin-returns').innerText = '-$' + totalReturns.toFixed(2);
+            document.getElementById('fin-net').innerText = '$' + net.toFixed(2);
+        }
+
+        function renderReport() {
+            const tbody = document.getElementById('report-body');
+            tbody.innerHTML = '';
+            sales.slice().reverse().forEach(s => {
+                tbody.innerHTML += `
+                    <tr>
+                        <td>${s.date}</td>
+                        <td>#${s.id.toString().substr(-6)}</td>
+                        <td>${s.items.length} items</td>
+                        <td>$${s.total.toFixed(2)}</td>
+                        <td><button onclick="alert('Reprint feature coming soon!')">View</button></td>
+                    </tr>
+                `;
+            });
+        }
+    </script>
+</body>
+</html>
